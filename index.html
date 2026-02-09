@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>ASL Stickman - High Detail View</title>
+    <style>
+        body { background: #1a1a1a; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; font-family: sans-serif; }
+        canvas { background: #111; border: 2px solid #444; border-radius: 8px; box-shadow: 0 0 20px rgba(0,0,0,0.5); }
+        input { margin-top: 20px; padding: 12px; width: 350px; border-radius: 5px; border: none; font-size: 16px; }
+        #status { margin-top: 10px; color: #00ff88; font-weight: bold; }
+        .instructions { color: #888; margin-bottom: 10px; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+
+    <div class="instructions">High-Detail Mode: Staggered finger widths for clarity</div>
+    <canvas id="stickmanCanvas" width="600" height="500"></canvas>
+    <input type="text" id="wordInput" placeholder="Type a word (e.g., 'yes') and press Enter">
+    <div id="status">Ready</div>
+
+    <script>
+        const canvas = document.getElementById('stickmanCanvas');
+        const ctx = canvas.getContext('2d');
+        const input = document.getElementById('wordInput');
+        const status = document.getElementById('status');
+
+        // Resting position with staggered finger offsets for a "natural" wrap look
+        const restingFrame = {
+            "FACE": { "MOUTH": [150, 115] },
+            "TORSO": { "TL": [50, 200], "TR": [250, 200], "BL": [70, 450], "BR": [230, 450] },
+            "L_ARM": { "SHOULDER": [50, 200], "ELBOW": [30, 280], "WRIST": [40, 350], "FINGERS": [[35, 360], [38, 365], [42, 365], [45, 360], [40, 340]] },
+            "R_ARM": { 
+                "SHOULDER": [250, 200], 
+                "ELBOW": [280, 250], 
+                "WRIST": [260, 300], 
+                "FINGERS": [[260, 390], [255, 305], [260, 308], [265, 308], [270, 305]] 
+            }
+        };
+
+        function drawStickman(frame) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            const colors = ["#FF3131", "#39FF14", "#1F51FF", "#FFF01F", "#FF44CC"];
+
+            // 1. DRAW HEAD
+            ctx.strokeStyle = "red";
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.ellipse(150, 80, 40, 55, 0, 0, Math.PI * 2); 
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(150, 115, 12, 0, Math.PI);
+            ctx.stroke();
+
+            // 2. DRAW TORSO
+            if (frame.TORSO) {
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.moveTo(frame.TORSO.TL[0], frame.TORSO.TL[1]);
+                ctx.lineTo(frame.TORSO.TR[0], frame.TORSO.TR[1]);
+                ctx.lineTo(frame.TORSO.BR[0], frame.TORSO.BR[1]);
+                ctx.lineTo(frame.TORSO.BL[0], frame.TORSO.BL[1]);
+                ctx.closePath();
+                ctx.stroke();
+            }
+
+            // Function to draw an arm and its layered fingers
+            const drawArmChain = (armData) => {
+                if (!armData) return;
+                
+                // Draw Arm segments (Red)
+                ctx.strokeStyle = "red";
+                ctx.lineWidth = 6;
+                ctx.beginPath();
+                ctx.moveTo(armData.SHOULDER[0], armData.SHOULDER[1]);
+                ctx.lineTo(armData.ELBOW[0], armData.ELBOW[1]);
+                ctx.lineTo(armData.WRIST[0], armData.WRIST[1]);
+                ctx.stroke();
+
+                // Draw Layered Fingers
+                armData.FINGERS.forEach((fingerEnd, i) => {
+                    ctx.beginPath();
+                    
+                    // Logic for "Identifiable" fingers:
+                    // Finger 0 (Index) is distinct. Others (1-4) get layered widths.
+                    if (i === 0) {
+                        ctx.lineWidth = 7; 
+                        ctx.shadowBlur = 15;
+                    } else {
+                        // Incremental width (10, 11, 12, 13) makes the wrap look 3D
+                        ctx.lineWidth = 10 + i; 
+                        ctx.shadowBlur = 8;
+                    }
+
+                    ctx.shadowColor = colors[i];
+                    ctx.strokeStyle = colors[i];
+                    ctx.moveTo(armData.WRIST[0], armData.WRIST[1]);
+                    ctx.lineTo(fingerEnd[0], fingerEnd[1]);
+                    ctx.stroke();
+                    ctx.shadowBlur = 0; // Reset for next finger
+                });
+            };
+
+            // 3. DRAW LEFT ARM
+            drawArmChain(frame.L_ARM);
+
+            // 4. DRAW RIGHT ARM
+            drawArmChain(frame.R_ARM);
+        }
+
+        drawStickman(restingFrame);
+
+        async function playSign(word) {
+            status.innerText = "Searching...";
+            try {
+                const response = await fetch(`library/${word.toLowerCase()}.json`);
+                if (!response.ok) throw new Error("File not found");
+                const data = await response.json();
+                
+                let repeatCount = 0;
+                const totalRepeats = 4;
+
+                const startAnimation = () => {
+                    let i = 0;
+                    status.innerText = `Playing: ${word.toUpperCase()} (${repeatCount + 1}/4)`;
+                    const interval = setInterval(() => {
+                        if (i < data.frames.length) {
+                            drawStickman(data.frames[i]);
+                            i++;
+                        } else {
+                            clearInterval(interval);
+                            repeatCount++;
+                            if (repeatCount < totalRepeats) {
+                                setTimeout(startAnimation, 600);
+                            } else {
+                                status.innerText = "Finished 4 cycles";
+                                setTimeout(() => drawStickman(restingFrame), 1200);
+                            }
+                        }
+                    }, 500); 
+                };
+                startAnimation();
+            } catch (err) {
+                status.innerText = "Error: Word not found in library.";
+            }
+        }
+
+        input.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                playSign(input.value);
+                input.value = "";
+            }
+        });
+    </script>
+</body>
+</html>
